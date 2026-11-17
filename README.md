@@ -39,6 +39,21 @@ For a quick debug build:
 dotnet build -c Debug
 ```
 
+## Installer
+
+A per-user NSIS installer can be built with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
+```
+
+Output: `installer\dist\PhotoViewerSetup-1.0.0.exe`. It installs under
+`%LOCALAPPDATA%\Programs\PhotoViewer`, creates Start Menu/uninstall shortcuts,
+and optionally registers all supported image formats. The default-viewer option
+opens Windows Default Apps; Windows 10/11 requires the user to confirm default
+app choices. See `installer/README.md` for command-line options and silent
+install examples.
+
 ## How HEIC decoding works
 
 `ImageDecoder.cs` routes by extension:

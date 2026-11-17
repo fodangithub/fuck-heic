@@ -207,6 +207,9 @@ DocProject/Help/html
 # Click-Once directory
 publish/
 
+# NSIS installer build output
+installer/dist/
+
 # Publish Web Output
 *.[Pp]ublish.xml
 *.azurePubxml
