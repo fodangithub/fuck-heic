@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private int _loadGeneration;      // guards against out-of-order async navigation
     private bool _updatingZoomUi;     // suppress combo events while we set the text in code
     private BitmapSource? _source;
+    private GifPlayer? _gifPlayer;
     private double _zoom = 1.0;
     private double _fitZoom = 1.0;
     private bool _isFit = true;       // fit-to-window when a new image loads
@@ -93,15 +94,22 @@ public partial class MainWindow : Window
             LoadFile(dlg.FileName);
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        StopGifAnimation();
+        _autoPlayTimer.Stop();
+        base.OnClosed(e);
+    }
+
     // ---------- Loading ----------
     private void LoadFile(string path)
     {
         try
         {
-            var bmp = ImageDecoder.Decode(path);
+            var decoded = ImageDecoder.Decode(path);
             _nav.LoadFolder(path);
             _preloader.Clear();           // new folder — drop stale neighbor decodes
-            SetImage(bmp);
+            SetImage(decoded);
             HintText.Visibility = Visibility.Collapsed;
             UpdateStatus();
             PreloadNeighbors();
@@ -114,9 +122,23 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SetImage(BitmapSource bmp)
+    private void SetImage(DecodedImage decoded)
     {
-        _source = bmp;
+        StopGifAnimation();
+
+        BitmapSource initialFrame;
+        if (decoded.Animation is { } animation)
+        {
+            _gifPlayer = new GifPlayer(animation);
+            _gifPlayer.FrameChanged += OnGifFrameChanged;
+            initialFrame = _gifPlayer.CurrentFrame;
+        }
+        else
+        {
+            initialFrame = decoded.Image;
+        }
+
+        _source = initialFrame;
         _rotation = 0;
         _flipX = 1.0;
         _flipY = 1.0;
@@ -127,7 +149,7 @@ public partial class MainWindow : Window
         _fitZoom = 1.0;
         ApplyBaseSize();
         ApplyTransforms();
-        ImageHost.Source = bmp;
+        ImageHost.Source = initialFrame;
 
         if (Viewport.ActualWidth > 0 && Viewport.ActualHeight > 0)
         {
@@ -144,7 +166,24 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(new Action(FitToWindow),
                 System.Windows.Threading.DispatcherPriority.Loaded);
         }
+
+        _gifPlayer?.Start();
         UpdateImageContextMenu();
+    }
+
+    private void StopGifAnimation()
+    {
+        if (_gifPlayer is null) return;
+        _gifPlayer.FrameChanged -= OnGifFrameChanged;
+        _gifPlayer.Dispose();
+        _gifPlayer = null;
+    }
+
+    private void OnGifFrameChanged(BitmapSource frame)
+    {
+        _source = frame;
+        if (!ReferenceEquals(ImageHost.Source, frame))
+            ImageHost.Source = frame;
     }
 
     /// <summary>
@@ -158,18 +197,18 @@ public partial class MainWindow : Window
         int generation = ++_loadGeneration;
         try
         {
-            BitmapSource bmp;
+            DecodedImage decoded;
             if (_preloader.TryGetCached(path, out var cached) && cached is not null)
             {
-                bmp = cached;
+                decoded = cached;
             }
             else
             {
-                bmp = await _preloader.GetOrDecodeAsync(path);
+                decoded = await _preloader.GetOrDecodeAsync(path);
                 if (generation != _loadGeneration) return;   // user moved on; drop stale
             }
 
-            SetImage(bmp);
+            SetImage(decoded);
             UpdateStatus();
             PreloadNeighbors();
         }
@@ -569,13 +608,23 @@ public partial class MainWindow : Window
     private void Print_Click(object sender, RoutedEventArgs e) => PrintImage();
     private void Properties_Click(object sender, RoutedEventArgs e) => ShowFileProperties();
 
+    private BitmapSource? GetSnapshotSource()
+    {
+        if (_source is null) return null;
+        if (_source.IsFrozen) return _source;
+        var clone = _source.Clone();
+        clone.Freeze();
+        return clone;
+    }
+
     private void CopyImageToClipboard()
     {
-        if (_source is null) return;
+        var snapshot = GetSnapshotSource();
+        if (snapshot is null) return;
         try
         {
             Clipboard.Clear();
-            Clipboard.SetImage(_source);
+            Clipboard.SetImage(snapshot);
         }
         catch (Exception ex) { ShowActionError("copy the image", ex); }
     }
@@ -609,7 +658,8 @@ public partial class MainWindow : Window
 
     private void PrintImage()
     {
-        if (_source is null) return;
+        var snapshot = GetSnapshotSource();
+        if (snapshot is null) return;
         try
         {
             var dialog = new PrintDialog();
@@ -619,13 +669,13 @@ public partial class MainWindow : Window
             double pageHeight = dialog.PrintableAreaHeight;
             if (pageWidth <= 0 || pageHeight <= 0) return;
 
-            double scale = Math.Min(pageWidth / _source.PixelWidth, pageHeight / _source.PixelHeight);
-            double width = _source.PixelWidth * scale;
-            double height = _source.PixelHeight * scale;
+            double scale = Math.Min(pageWidth / snapshot.PixelWidth, pageHeight / snapshot.PixelHeight);
+            double width = snapshot.PixelWidth * scale;
+            double height = snapshot.PixelHeight * scale;
             var visual = new DrawingVisual();
             using (var context = visual.RenderOpen())
             {
-                context.DrawImage(_source,
+                context.DrawImage(snapshot,
                     new Rect((pageWidth - width) / 2, (pageHeight - height) / 2, width, height));
             }
 
@@ -698,6 +748,10 @@ public partial class MainWindow : Window
             pan = new { x = _pan.X, y = _pan.Y },
             isAutoPlaying = IsAutoPlaying,
             autoPlayIntervalSeconds = AutoPlayIntervalSeconds,
+            isAnimated = _gifPlayer is not null,
+            frameCount = _gifPlayer?.FrameCount ?? (_source is not null ? 1 : 0),
+            currentFrame = _gifPlayer?.CurrentFrameIndex ?? 0,
+            gifLoopCount = _gifPlayer?.CompletedLoops ?? 0,
             zoomDropdownOpen = ZoomBox.IsDropDownOpen,
             zoomItems = ZoomBox.Items.Count
         };

@@ -40,13 +40,23 @@ public static class ImageDecoder
     }
 
     /// <summary>
-    /// Decode a file to a frozen <see cref="BitmapSource"/>. Throws on failure.
+    /// Decode a file to a <see cref="DecodedImage"/> (frozen <see cref="BitmapSource"/>, plus
+    /// animation frames for multi-frame GIFs). Throws on failure.
     /// </summary>
-    public static BitmapSource Decode(string path)
+    public static DecodedImage Decode(string path)
     {
-        if (HeifExtensions.Contains(Path.GetExtension(path)))
-            return DecodeHeif(path);
-        return DecodeNative(path);
+        string ext = Path.GetExtension(path);
+        if (HeifExtensions.Contains(ext))
+            return new DecodedImage(DecodeHeif(path));
+
+        if (string.Equals(ext, ".gif", StringComparison.OrdinalIgnoreCase))
+        {
+            var gif = GifDecoder.TryDecode(path);
+            if (gif is not null)
+                return gif;
+        }
+
+        return new DecodedImage(DecodeNative(path));
     }
 
     private static BitmapSource DecodeNative(string path)

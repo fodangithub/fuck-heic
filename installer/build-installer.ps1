@@ -9,8 +9,14 @@ $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo "PhotoViewer\PhotoViewer.csproj"
 $publish = Join-Path $repo "publish"
 $nsi = Join-Path $PSScriptRoot "PhotoViewer.nsi"
+$nsiContent = Get-Content -LiteralPath $nsi -Raw
+if ($nsiContent -match '!define\s+APP_VERSION\s+"([^"]+)"') {
+    $appVersion = $Matches[1]
+} else {
+    throw "Could not determine APP_VERSION from $nsi"
+}
 $dist = Join-Path $PSScriptRoot "dist"
-$output = Join-Path $dist "PhotoViewerSetup-1.0.0.exe"
+$output = Join-Path $dist "PhotoViewerSetup-$appVersion.exe"
 
 $makensisCommand = Get-Command makensis.exe -ErrorAction SilentlyContinue
 if ($makensisCommand) {

@@ -1,39 +1,39 @@
 using System.Collections.Concurrent;
-using System.Windows.Media.Imaging;
 
 namespace PhotoViewer;
 
 /// <summary>
 /// Decodes images on background threads and caches the results so navigating to a
-/// neighboring photo in the same folder is instant. Decoded <see cref="BitmapSource"/>s
-/// are frozen, so they can be created and consumed across threads safely.
+/// neighboring photo in the same folder is instant. Decoded <see cref="DecodedImage"/>s
+/// contain frozen bitmaps and immutable animation data, so they can be created and consumed
+/// across threads safely.
 /// </summary>
 public sealed class ImagePreloader
 {
     // Lazy wraps each decode so a path is only ever decoded once, even if requested
     // by both a preload and the user navigating to it at the same time.
-    private readonly ConcurrentDictionary<string, Lazy<Task<BitmapSource>>> _cache =
+    private readonly ConcurrentDictionary<string, Lazy<Task<DecodedImage>>> _cache =
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Returns a cached decode, or starts decoding on a background thread.
     /// Never touches the UI thread — safe to await from anywhere.
     /// </summary>
-    public Task<BitmapSource> GetOrDecodeAsync(string path) =>
-        _cache.GetOrAdd(path, static p => new Lazy<Task<BitmapSource>>(() => Task.Run(() => ImageDecoder.Decode(p))))
+    public Task<DecodedImage> GetOrDecodeAsync(string path) =>
+        _cache.GetOrAdd(path, static p => new Lazy<Task<DecodedImage>>(() => Task.Run(() => ImageDecoder.Decode(p))))
               .Value;
 
     /// <summary>
     /// True if the image is already fully decoded and cached (no waiting required).
     /// </summary>
-    public bool TryGetCached(string path, out BitmapSource? bitmap)
+    public bool TryGetCached(string path, out DecodedImage? decoded)
     {
-        bitmap = null;
+        decoded = null;
         if (_cache.TryGetValue(path, out var lazy) &&
             lazy.IsValueCreated &&
             lazy.Value.Status == TaskStatus.RanToCompletion)
         {
-            bitmap = lazy.Value.Result;
+            decoded = lazy.Value.Result;
             return true;
         }
         return false;

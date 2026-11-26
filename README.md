@@ -12,6 +12,7 @@ first-class **HEIC / HEIF / AVIF** support out of the box.
 - Fit-to-window: `F` (default on open, re-fits on window resize)
 - Rotate: `End` (clockwise 90°), `Home` (counter-clockwise 90°)
 - Right-click the picture for copy image/path, open containing folder, rotate, flip, print, and system file properties
+- Animated `.gif` files play automatically in an infinite loop
 - HEIC / HEIF / AVIF decoding via a **bundled libheif** — no system HEIF extension required
 
 ## Supported formats
@@ -47,7 +48,7 @@ A per-user NSIS installer can be built with:
 powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 ```
 
-Output: `installer\dist\PhotoViewerSetup-1.0.0.exe`. It installs under
+Output: `installer\dist\PhotoViewerSetup-1.1.0.exe`. It installs under
 `%LOCALAPPDATA%\Programs\PhotoViewer`, creates Start Menu/uninstall shortcuts,
 and optionally registers all supported image formats. The default-viewer option
 opens Windows Default Apps; Windows 10/11 requires the user to confirm default

@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>PhotoViewer code-signing review</title>
+  <style>
+    :root {
+      --midnight: #081521;
+      --slate: #102335;
+      --slate-2: #142c40;
+      --rule: #29455e;
+      --parchment: #eaf1f5;
+      --quiet: #9fb4c5;
+      --seal: #d8b56d;
+      --cyan: #68d7f0;
+      --mint: #7be0b2;
+      --warn: #e4bd78;
+      --display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+      --body: "Segoe UI Variable Text", "Segoe UI", Aptos, Arial, sans-serif;
+      --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+      --radius: 3px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--midnight);
+      color: var(--parchment);
+      font-family: var(--body);
+      font-size: 16px;
+      line-height: 1.62;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: .28;
+      background:
+        repeating-linear-gradient(0deg, transparent 0 31px, rgba(104, 215, 240, .045) 31px 32px),
+        radial-gradient(circle at 82% 4%, rgba(216, 181, 109, .11), transparent 34rem);
+    }
+
+    a { color: var(--cyan); text-underline-offset: .2em; }
+    a:focus-visible, button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--seal);
+      outline-offset: 3px;
+    }
+
+    .wrap {
+      width: min(1180px, calc(100% - 48px));
+      margin-inline: auto;
+      position: relative;
+    }
+
+    .skip {
+      position: absolute;
+      left: 16px;
+      top: -60px;
+      background: var(--parchment);
+      color: var(--midnight);
+      padding: 8px 12px;
+      border-radius: var(--radius);
+      z-index: 20;
+    }
+    .skip:focus { top: 16px; }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(260px, .65fr);
+      gap: 64px;
+      align-items: center;
+      min-height: min(78vh, 760px);
+      padding: 72px 0 54px;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .hero__copy { max-width: 46rem; min-width: 0; overflow-wrap: anywhere; }
+
+    .eyebrow {
+      margin: 0 0 22px;
+      color: var(--quiet);
+      font-size: .95rem;
+      letter-spacing: .01em;
+      overflow-wrap: anywhere;
+    }
+
+    h1, h2, h3 {
+      font-family: var(--display);
+      font-weight: 500;
+      letter-spacing: -.022em;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(3.2rem, 7.4vw, 6.7rem);
+      line-height: .97;
+      text-wrap: balance;
+    }
+
+    .lede {
+      max-width: 39rem;
+      margin: 28px 0 0;
+      color: var(--quiet);
+      font-size: 1.12rem;
+      line-height: 1.65;
+    }
+
+    .hero__note {
+      margin-top: 30px;
+      padding: 14px 18px;
+      border-left: 3px solid var(--seal);
+      background: rgba(216, 181, 109, .07);
+      color: var(--parchment);
+      max-width: 39rem;
+      overflow-wrap: anywhere;
+    }
+
+    .seal {
+      width: min(280px, 100%);
+      aspect-ratio: 1;
+      margin-inline: auto;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      position: relative;
+      color: var(--seal);
+      background:
+        radial-gradient(circle at center, var(--midnight) 0 34%, transparent 35%),
+        repeating-conic-gradient(from 8deg, rgba(216, 181, 109, .29) 0 1.5deg, transparent 1.5deg 7deg),
+        radial-gradient(circle at center, rgba(216, 181, 109, .13), rgba(216, 181, 109, .02) 62%, transparent 63%);
+      border: 1px solid rgba(216, 181, 109, .55);
+      box-shadow: 0 0 0 9px rgba(216, 181, 109, .05), 0 0 0 10px rgba(216, 181, 109, .18);
+      transform: rotate(-7deg);
+      animation: stamp-in 720ms cubic-bezier(.2, .8, .2, 1) both;
+    }
+
+    .seal::before {
+      content: "";
+      position: absolute;
+      inset: 18%;
+      border: 1px dashed rgba(216, 181, 109, .55);
+      border-radius: 50%;
+    }
+
+    .seal__inner {
+      position: relative;
+      text-align: center;
+      line-height: 1.15;
+    }
+    .seal__state {
+      display: block;
+      font-family: var(--display);
+      font-size: clamp(1.7rem, 3vw, 2.45rem);
+      font-style: italic;
+    }
+    .seal__type {
+      display: block;
+      margin-top: 8px;
+      font-family: var(--mono);
+      font-size: .72rem;
+      letter-spacing: .08em;
+      color: var(--warn);
+    }
+
+    @keyframes stamp-in {
+      from { opacity: 0; transform: rotate(-13deg) scale(1.08); }
+      to { opacity: 1; transform: rotate(-7deg) scale(1); }
+    }
+
+    .status-strip {
+      display: grid;
+      grid-template-columns: 1.15fr 1.4fr .8fr;
+      gap: 0;
+      margin: 0 0 64px;
+      border: 1px solid var(--rule);
+      border-top: 0;
+      background: rgba(16, 35, 53, .66);
+    }
+    .status-strip > div { padding: 20px 24px; min-width: 0; }
+    .status-strip > div + div { border-left: 1px solid var(--rule); }
+    .status-strip dt {
+      margin: 0 0 7px;
+      color: var(--quiet);
+      font-size: .78rem;
+    }
+    .status-strip dd {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: .82rem;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .status-strip dd code { white-space: normal; }
+    .status-strip .badge { display: inline-flex; align-items: center; gap: 8px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot--warn { background: var(--warn); }
+    .dot--ok { background: var(--mint); }
+    .dot--missing { background: var(--quiet); }
+
+    .dossier {
+      display: grid;
+      grid-template-columns: 230px minmax(0, 1fr);
+      gap: 64px;
+      align-items: start;
+      padding-bottom: 88px;
+      min-width: 0;
+    }
+    .dossier > main { min-width: 0; }
+
+    .chain {
+      position: sticky;
+      top: 28px;
+      margin: 0;
+      padding: 4px 0 4px 0;
+      border-left: 2px solid var(--rule);
+      min-width: 0;
+      width: 100%;
+    }
+    .chain__title {
+      margin: 0 0 18px 22px;
+      color: var(--quiet);
+      font-size: .9rem;
+    }
+    .chain ol { list-style: none; margin: 0; padding: 0; }
+    .chain li { margin: 0 0 6px; }
+    .chain a {
+      display: flex;
+      gap: 12px;
+      align-items: baseline;
+      margin-left: -10px;
+      padding: 9px 10px 9px 0;
+      color: var(--quiet);
+      text-decoration: none;
+      border-radius: 0 var(--radius) var(--radius) 0;
+      transition: color 160ms ease, background-color 160ms ease;
+    }
+    .chain a:hover { color: var(--parchment); }
+    .chain a.is-active {
+      color: var(--parchment);
+      background: rgba(104, 215, 240, .07);
+    }
+    .chain__index {
+      flex: 0 0 20px;
+      width: 20px;
+      height: 20px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--rule);
+      border-radius: 50%;
+      background: var(--midnight);
+      font-family: var(--mono);
+      font-size: .68rem;
+      color: var(--quiet);
+    }
+    .chain a.is-active .chain__index {
+      border-color: var(--seal);
+      color: var(--seal);
+    }
+
+    .section {
+      padding: 0 0 68px;
+      border-bottom: 1px solid var(--rule);
+      margin-bottom: 68px;
+      scroll-margin-top: 28px;
+      min-width: 0;
+    }
+    .section:last-child { border-bottom: 0; margin-bottom: 0; }
+
+    .section h2 {
+      margin: 0 0 20px;
+      font-size: clamp(2rem, 4vw, 3.2rem);
+      line-height: 1.08;
+    }
+    .section h3 {
+      margin: 34px 0 12px;
+      font-size: 1.4rem;
+    }
+    .section p { max-width: 45rem; color: var(--quiet); overflow-wrap: anywhere; }
+    .section p strong { color: var(--parchment); font-weight: 600; }
+    .section .callout {
+      border-left: 3px solid var(--cyan);
+      background: rgba(104, 215, 240, .06);
+      padding: 16px 20px;
+      color: var(--parchment);
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: .88em;
+      color: var(--cyan);
+      background: rgba(104, 215, 240, .08);
+      padding: .1em .3em;
+      border-radius: 2px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    table {
+      width: 100%;
+      max-width: 100%;
+      border-collapse: collapse;
+      margin: 24px 0 0;
+      font-size: .93rem;
+    }
+    th, td {
+      text-align: left;
+      vertical-align: top;
+      padding: 13px 14px;
+      border-bottom: 1px solid var(--rule);
+    }
+    th {
+      color: var(--quiet);
+      font-weight: 500;
+      font-size: .8rem;
+      background: rgba(20, 44, 64, .7);
+    }
+    td { color: var(--parchment); }
+    td code { white-space: nowrap; }
+
+    .figure {
+      margin: 22px 0 0;
+      max-width: 100%;
+      border: 1px solid var(--rule);
+      background: #07111c;
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .figure__bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 12px 9px 16px;
+      border-bottom: 1px solid var(--rule);
+      color: var(--quiet);
+      font-size: .8rem;
+      background: rgba(20, 44, 64, .72);
+    }
+    .copy {
+      appearance: none;
+      border: 1px solid var(--rule);
+      background: transparent;
+      color: var(--parchment);
+      font: inherit;
+      font-size: .78rem;
+      padding: 5px 11px;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    .copy:hover { border-color: var(--seal); color: var(--seal); }
+    pre {
+      margin: 0;
+      padding: 18px 20px;
+      overflow-x: auto;
+      color: #d7e8f1;
+      font-family: var(--mono);
+      font-size: .82rem;
+      line-height: 1.62;
+      tab-size: 2;
+    }
+    pre code {
+      background: none;
+      color: inherit;
+      padding: 0;
+      font-size: inherit;
+    }
+
+    .checklist {
+      margin-top: 24px;
+      border: 1px solid var(--rule);
+      background: rgba(16, 35, 53, .6);
+    }
+    .checklist__head {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: center;
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--rule);
+    }
+    .checklist__progress { color: var(--quiet); font-size: .86rem; }
+    .checklist__actions { display: flex; gap: 10px; }
+    .reset {
+      appearance: none;
+      background: transparent;
+      border: 1px solid var(--rule);
+      color: var(--quiet);
+      font: inherit;
+      font-size: .78rem;
+      padding: 5px 10px;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    .reset:hover { color: var(--parchment); border-color: var(--seal); }
+    .checklist ul { list-style: none; margin: 0; padding: 0; }
+    .checklist li { border-bottom: 1px solid var(--rule); }
+    .checklist li:last-child { border-bottom: 0; }
+    .checklist label {
+      display: grid;
+      grid-template-columns: 22px 1fr;
+      gap: 12px;
+      padding: 13px 18px;
+      cursor: pointer;
+      color: var(--parchment);
+    }
+    .checklist input { margin-top: 5px; accent-color: var(--seal); }
+    .checklist input:checked + span { color: var(--quiet); text-decoration: line-through; text-decoration-color: var(--seal); }
+
+    .env {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0;
+      margin-top: 24px;
+      border: 1px solid var(--rule);
+    }
+    .env > div { padding: 18px; min-width: 0; }
+    .env > div + div { border-left: 1px solid var(--rule); }
+    .env h3 { margin: 0 0 8px; font-size: 1.1rem; }
+    .env p { margin: 0; font-size: .88rem; }
+    .env code { overflow-wrap: anywhere; }
+
+    footer {
+      border-top: 1px solid var(--rule);
+      padding: 28px 0 56px;
+      color: var(--quiet);
+      font-size: .86rem;
+    }
+    footer p { margin: 0; max-width: 48rem; }
+
+    .sr-only {
+      position: absolute;
+      width: 1px; height: 1px;
+      padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0,0,0,0);
+      white-space: nowrap; border: 0;
+    }
+
+    @media (max-width: 980px) {
+      .hero { grid-template-columns: 1fr; gap: 40px; min-height: auto; }
+      .seal { width: 220px; margin-inline: 0; }
+      .status-strip { grid-template-columns: 1fr; }
+      .status-strip > div + div { border-left: 0; border-top: 1px solid var(--rule); }
+      .dossier { grid-template-columns: minmax(0, 1fr); gap: 34px; }
+      .chain {
+        position: static;
+        border-left: 0;
+        border-top: 1px solid var(--rule);
+        border-bottom: 1px solid var(--rule);
+        padding: 14px 0;
+        overflow-x: auto;
+      }
+      .chain__title { margin: 0 0 10px; }
+      .chain { overflow-y: hidden; }
+      .chain ol { display: flex; gap: 8px; width: max-content; min-width: 0; }
+      .chain li { margin: 0; flex: 0 0 auto; }
+      .chain a { margin-left: 0; padding: 7px 10px; border-radius: var(--radius); border: 1px solid var(--rule); }
+      .chain a.is-active { border-color: var(--seal); }
+    }
+
+    @media (max-width: 640px) {
+      .wrap { width: calc(100% - 28px); }
+      h1 { font-size: clamp(2.8rem, 13vw, 4.2rem); }
+      .hero { padding-top: 48px; }
+      .lede { font-size: 1rem; }
+      .status-strip > div { padding: 18px 14px; }
+      .section { padding-left: 0; padding-right: 0; }
+      pre { font-size: .74rem; padding: 14px; }
+      .status-strip, .env { border-left: 0; border-right: 0; }
+      .env { grid-template-columns: 1fr; }
+      .env > div + div { border-left: 0; border-top: 1px solid var(--rule); }
+      table { display: block; overflow-x: auto; }
+      th, td { min-width: 150px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .seal { animation: none; }
+      .chain a { transition: none; }
+    }
+
+    @media print {
+      :root { --midnight: #fff; --slate: #fff; --slate-2: #f4f4f4; --rule: #bbb; --parchment: #111; --quiet: #444; --seal: #8a6a20; --cyan: #075985; }
+      body { background: #fff; color: #111; font-size: 11pt; }
+      body::before, .chain, .copy, .checklist__actions, .seal, .skip { display: none !important; }
+      .hero { min-height: auto; grid-template-columns: 1fr; padding: 0 0 24px; }
+      .hero__note, .callout { background: #f4f4f4; }
+      .dossier { display: block; }
+      .section { break-inside: avoid; padding-bottom: 28px; margin-bottom: 28px; }
+      .figure, .checklist, .env, .status-strip { break-inside: avoid; }
+      pre { white-space: pre-wrap; color: #111; }
+      code { color: #075985; background: #eef6fa; }
+      a { color: #075985; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to review content</a>
+
+  <header class="hero wrap">
+    <div class="hero__copy">
+      <p class="eyebrow">Local review / PhotoViewer installer / 17 November 2026</p>
+      <h1>Sign the file people download.</h1>
+      <p class="lede">Code signing gives Windows a publisher identity and a tamper check. It does not make the program safe, and it does not replace SmartScreen reputation. It answers who shipped the file and whether the bytes changed after signing.</p>
+      <div class="hero__note">
+        Primary release artifact: <code>installer\dist\PhotoViewerSetup-1.0.0.exe</code>. This is the file to sign for distribution.
+      </div>
+    </div>
+    <div class="seal" aria-hidden="true">
+      <div class="seal__inner">
+        <span class="seal__state">Not signed</span>
+        <span class="seal__type">Authenticode</span>
+      </div>
+    </div>
+  </header>
+
+  <dl class="status-strip wrap" aria-label="Current local signing status">
+    <div>
+      <dt>Installer</dt>
+      <dd><code>F:\tmp\PhotoViewer\installer\dist\PhotoViewerSetup-1.0.0.exe</code></dd>
+    </div>
+    <div>
+      <dt>Size and SHA-256</dt>
+      <dd>56,955,112 bytes / 54.32 MiB<br>d2b1f6a4e9ada0ddfa26305e1487b6543609d313b0898f23a0040d599a40d69b</dd>
+    </div>
+    <div>
+      <dt>Current signature</dt>
+      <dd><span class="badge"><span class="dot dot--warn"></span>Not signed</span></dd>
+    </div>
+  </dl>
+
+  <div class="dossier wrap" id="main">
+    <nav class="chain" aria-label="Code-signing review sections">
+      <p class="chain__title">Chain of trust</p>
+      <ol>
+        <li><a href="#idea" class="is-active"><span class="chain__index">1</span><span>What signing says</span></a></li>
+        <li><a href="#files"><span class="chain__index">2</span><span>Which files to sign</span></a></li>
+        <li><a href="#certificate"><span class="chain__index">3</span><span>Certificate choice</span></a></li>
+        <li><a href="#commands"><span class="chain__index">4</span><span>Signing commands</span></a></li>
+        <li><a href="#verify"><span class="chain__index">5</span><span>Verify and ship</span></a></li>
+        <li><a href="#checklist"><span class="chain__index">6</span><span>Release checklist</span></a></li>
+        <li><a href="#local"><span class="chain__index">7</span><span>Local environment</span></a></li>
+      </ol>
+    </nav>
+
+    <main>
+      <section class="section" id="idea">
+        <h2>What signing actually says</h2>
+        <p>Windows checks an embedded signature against the file hash and a certificate chain rooted in a trusted CA. A timestamp records when the signature was made, so verification can still succeed after the certificate expires.</p>
+        <p class="callout">A valid signature means “this publisher signed these exact bytes at this time.” It does not mean the code is harmless. Signed malware exists.</p>
+        <p>For public distribution, use SHA-256 and an RFC 3161 timestamp server. Windows 10/11 does not need SHA-1 dual signing. SmartScreen reputation is separate: a new OV certificate may still trigger warnings until the file and certificate build trust.</p>
+      </section>
+
+      <section class="section" id="files">
+        <h2>Which files to sign</h2>
+        <p>Signing the installer protects the downloaded artifact. It does not automatically sign the files NSIS extracts. If you want the installed app to show a Digital Signatures tab, sign it before building the installer.</p>
+        <table>
+          <thead>
+            <tr><th>File</th><th>Sign it?</th><th>Why</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>installer\dist\PhotoViewerSetup-1.0.0.exe</code></td><td>Yes, required for release</td><td>The file users download and Windows checks.</td></tr>
+            <tr><td><code>publish\PhotoViewer.exe</code></td><td>Recommended</td><td>Keeps the installed launcher individually verifiable.</td></tr>
+            <tr><td><code>Uninstall.exe</code></td><td>Recommended</td><td>NSIS generates it at install time; sign via <code>!uninstfinalize</code>.</td></tr>
+            <tr><td>Third-party DLLs</td><td>Usually no</td><td>Do not vouch for vendor binaries unless you intend to take responsibility for them.</td></tr>
+          </tbody>
+        </table>
+        <p>Practical order: sign <code>publish\PhotoViewer.exe</code>, build the NSIS installer, then sign the installer and uninstaller. The installer signature covers the compressed payload as one file.</p>
+      </section>
+
+      <section class="section" id="certificate">
+        <h2>Certificate choice</h2>
+        <table>
+          <thead>
+            <tr><th>Type</th><th>Use</th><th>Trade-off</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>OV</td><td>Normal public release</td><td>Lower cost; SmartScreen reputation usually builds over time.</td></tr>
+            <tr><td>EV</td><td>Stronger publisher assurance</td><td>Usually hardware-token based; often better initial SmartScreen reputation.</td></tr>
+            <tr><td>Self-signed</td><td>Local testing only</td><td>Other users see “Unknown publisher” unless they manually trust your root.</td></tr>
+          </tbody>
+        </table>
+        <p>Keep the private key in a hardware token, HSM, or protected CI secret. Never commit a <code>.pfx</code>, password, or token PIN to the repository.</p>
+      </section>
+
+      <section class="section" id="commands">
+        <h2>Signing commands</h2>
+        <p><code>signtool.exe</code> is present locally but not on <code>PATH</code>. The commands below use the installed Windows SDK path.</p>
+
+        <h3>Sign the installer with a PFX</h3>
+        <figure class="figure">
+          <div class="figure__bar"><span>PowerShell</span><button class="copy" type="button">Copy</button></div>
+          <pre><code>$SignTool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
+$Installer = "F:\tmp\PhotoViewer\installer\dist\PhotoViewerSetup-1.0.0.exe"
+
+&amp; $SignTool sign `
+  /v /debug `
+  /fd SHA256 `
+  /td SHA256 `
+  /tr http://timestamp.digicert.com `
+  /f "C:\secure\photoViewer-codesign.pfx" `
+  /p $env:CODESIGN_PFX_PASSWORD `
+  $Installer</code></pre>
+        </figure>
+
+        <h3>Sign from the certificate store or an EV token</h3>
+        <figure class="figure">
+          <div class="figure__bar"><span>PowerShell</span><button class="copy" type="button">Copy</button></div>
+          <pre><code>Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
+  Select-Object Subject, Thumbprint, NotAfter
+
+$SignTool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
+$Installer = "F:\tmp\PhotoViewer\installer\dist\PhotoViewerSetup-1.0.0.exe"
+$Thumbprint = "&lt;CERTIFICATE-THUMBPRINT&gt;"
+
+&amp; $SignTool sign `
+  /v /debug `
+  /fd SHA256 `
+  /td SHA256 `
+  /tr http://timestamp.digicert.com `
+  /sha1 $Thumbprint `
+  $Installer</code></pre>
+        </figure>
+
+        <h3>Sign the app and NSIS outputs</h3>
+        <figure class="figure">
+          <div class="figure__bar"><span>Order of operations</span><button class="copy" type="button">Copy</button></div>
+          <pre><code>$SignTool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
+$AppExe = "F:\tmp\PhotoViewer\publish\PhotoViewer.exe"
+$Thumbprint = "&lt;CERTIFICATE-THUMBPRINT&gt;"
+
+&amp; $SignTool sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com `
+  /sha1 $Thumbprint $AppExe
+
+powershell -ExecutionPolicy Bypass -File `
+  "F:\tmp\PhotoViewer\installer\build-installer.ps1" -SkipPublish</code></pre>
+        </figure>
+        <p>Add these NSIS hooks to sign the generated installer and uninstaller. <code>%1</code> is the output file path.</p>
+        <figure class="figure">
+          <div class="figure__bar"><span>PhotoViewer.nsi</span><button class="copy" type="button">Copy</button></div>
+          <pre><code>!finalize 'signtool sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /sha1 THUMBPRINT "%1"'
+!uninstfinalize 'signtool sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /sha1 THUMBPRINT "%1"'</code></pre>
+        </figure>
+      </section>
+
+      <section class="section" id="verify">
+        <h2>Verify and ship</h2>
+        <p>Always verify after signing. A timestamp failure should be fixed and the file re-signed before publishing.</p>
+        <figure class="figure">
+          <div class="figure__bar"><span>PowerShell</span><button class="copy" type="button">Copy</button></div>
+          <pre><code>$SignTool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
+$Installer = "F:\tmp\PhotoViewer\installer\dist\PhotoViewerSetup-1.0.0.exe"
+
+&amp; $SignTool verify /pa /v $Installer
+Get-AuthenticodeSignature $Installer |
+  Select-Object Status, SignerCertificate, TimeStamperCertificate
+Get-FileHash $Installer -Algorithm SHA256</code></pre>
+        </figure>
+        <p>Publish the signed installer plus its SHA-256 checksum. Expect SmartScreen warnings for a newly issued certificate; reputation is built through clean downloads and user launches, not by the signature alone.</p>
+      </section>
+
+      <section class="section" id="checklist">
+        <h2>Release checklist</h2>
+        <p>This checklist is saved in this browser only. It does not change any files.</p>
+        <div class="checklist">
+          <div class="checklist__head">
+            <span class="checklist__progress" id="progress" aria-live="polite">0 of 7 complete</span>
+            <div class="checklist__actions"><button class="reset" type="button" id="reset">Reset</button></div>
+          </div>
+          <ul id="checks">
+            <li><label><input type="checkbox"><span>Obtain an OV or EV code-signing certificate.</span></label></li>
+            <li><label><input type="checkbox"><span>Store the PFX, token, or HSM credentials outside the repository.</span></label></li>
+            <li><label><input type="checkbox"><span>Sign <code>publish\PhotoViewer.exe</code> before packaging.</span></label></li>
+            <li><label><input type="checkbox"><span>Sign the NSIS-generated uninstaller with <code>!uninstfinalize</code>.</span></label></li>
+            <li><label><input type="checkbox"><span>Rebuild and sign <code>PhotoViewerSetup-1.0.0.exe</code> with a timestamp.</span></label></li>
+            <li><label><input type="checkbox"><span>Verify with <code>signtool verify /pa /v</code> and check the timestamp certificate.</span></label></li>
+            <li><label><input type="checkbox"><span>Publish the signed installer and its SHA-256 checksum.</span></label></li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section" id="local">
+        <h2>Local environment</h2>
+        <p>These are observed facts from this machine at review time.</p>
+        <div class="env">
+          <div>
+            <h3><span class="dot dot--warn"></span> Installer</h3>
+            <p><code>NotSigned</code>. No publisher certificate is embedded in the current setup executable.</p>
+          </div>
+          <div>
+            <h3><span class="dot dot--ok"></span> SignTool</h3>
+            <p><code>C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe</code> exists, but is not on <code>PATH</code>.</p>
+          </div>
+          <div>
+            <h3><span class="dot dot--missing"></span> Certificate</h3>
+            <p>No code-signing certificate was found in the current-user or local-machine personal stores.</p>
+          </div>
+        </div>
+        <p>The installer source, build script, NSIS script, and extension-sync test are committed. The built installer in <code>installer\dist\</code> is ignored by git and stays local.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer class="wrap">
+    <p>Open this file directly with <code>file://</code>; it has no external assets, fonts, or scripts. For a public release, code-sign on a clean build machine and keep the private key out of source control.</p>
+  </footer>
+
+  <script>
+    (function () {
+      const links = Array.from(document.querySelectorAll('.chain a'));
+      const sections = links.map(link => document.querySelector(link.getAttribute('href'))).filter(Boolean);
+
+      if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver(entries => {
+          const visible = entries.filter(entry => entry.isIntersecting)
+            .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+          if (!visible) return;
+          links.forEach(link => {
+            const active = link.getAttribute('href') === '#' + visible.target.id;
+            link.classList.toggle('is-active', active);
+            if (active) link.setAttribute('aria-current', 'true');
+            else link.removeAttribute('aria-current');
+          });
+        }, { rootMargin: '-15% 0px -65% 0px', threshold: [0, .25, .5] });
+        sections.forEach(section => observer.observe(section));
+      }
+
+      document.querySelectorAll('.copy').forEach(button => {
+        button.addEventListener('click', async () => {
+          const figure = button.closest('.figure');
+          const code = figure && figure.querySelector('code');
+          if (!code) return;
+          const text = code.textContent;
+          let copied = false;
+          try {
+            await navigator.clipboard.writeText(text);
+            copied = true;
+          } catch (_) {
+            const helper = document.createElement('textarea');
+            helper.value = text;
+            helper.setAttribute('readonly', '');
+            helper.style.position = 'fixed';
+            helper.style.opacity = '0';
+            document.body.appendChild(helper);
+            helper.select();
+            try { copied = document.execCommand('copy'); } catch (_) {}
+            helper.remove();
+          }
+          const original = button.textContent;
+          button.textContent = copied ? 'Copied' : 'Copy failed';
+          setTimeout(() => { button.textContent = original; }, 1400);
+        });
+      });
+
+      const key = 'photoviewer-code-signing-checklist';
+      const boxes = Array.from(document.querySelectorAll('#checks input[type="checkbox"]'));
+      const progress = document.getElementById('progress');
+
+      function render() {
+        const done = boxes.filter(box => box.checked).length;
+        progress.textContent = done + ' of ' + boxes.length + ' complete';
+      }
+
+      try {
+        const saved = JSON.parse(localStorage.getItem(key) || '[]');
+        boxes.forEach((box, index) => { box.checked = Boolean(saved[index]); });
+      } catch (_) {}
+
+      boxes.forEach(box => box.addEventListener('change', () => {
+        render();
+        try { localStorage.setItem(key, JSON.stringify(boxes.map(item => item.checked))); } catch (_) {}
+      }));
+
+      document.getElementById('reset').addEventListener('click', () => {
+        boxes.forEach(box => { box.checked = false; });
+        render();
+        try { localStorage.removeItem(key); } catch (_) {}
+      });
+
+      render();
+    }());
+  </script>
+</body>
+</html>

@@ -10,13 +10,15 @@ XPStyle on
 RequestExecutionLevel user
 
 !define APP_NAME "PhotoViewer"
-!define APP_VERSION "1.0.0"
+!define APP_VERSION "1.1.0"
 !define APP_PUBLISHER "fodangithub"
 !define PROGID "PhotoViewer.Image.1"
 !define APP_REG_KEY "Software\PhotoViewer"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PhotoViewer"
 !define APP_PATHS_KEY "Software\Microsoft\Windows\CurrentVersion\App Paths\PhotoViewer.exe"
 !define CAPABILITIES_KEY "Software\Clients\Media\PhotoViewer\Capabilities"
+!define INSTALL_META_DIR "$LOCALAPPDATA\PhotoViewer"
+!define INSTALL_META_FILE "$LOCALAPPDATA\PhotoViewer\install.json"
 
 !define MUI_ICON "..\PhotoViewer\app.ico"
 !define MUI_UNICON "..\PhotoViewer\app.ico"
@@ -43,8 +45,8 @@ BrandingText "${APP_NAME} installer"
 ShowInstDetails show
 ShowUninstDetails show
 
-VIProductVersion "1.0.0.0"
-VIFileVersion "1.0.0.0"
+VIProductVersion "1.1.0.0"
+VIFileVersion "1.1.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "CompanyName" "${APP_PUBLISHER}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} Setup"
@@ -60,6 +62,7 @@ Var SetDefaultViewer
 Var Params
 Var OptionValue
 Var UninstallPath
+Var PrevInstallDir
 
 ; ---- Extension helpers -------------------------------------------------
 
@@ -129,6 +132,75 @@ Var UninstallPath
   !insertmacro ${ACTION} ".hdp"
 !macroend
 
+; ---- Install metadata & process helpers --------------------------------
+
+!macro ResolveExistingInstallDir OUT_VAR
+  StrCpy ${OUT_VAR} ""
+  ${If} ${FileExists} "${INSTALL_META_FILE}"
+    System::Call 'Kernel32::SetEnvironmentVariableW(w "PV_META_FILE", w "${INSTALL_META_FILE}")'
+    nsExec::ExecToStack 'powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "try { $$d = Get-Content -LiteralPath $$env:PV_META_FILE -Raw -Encoding UTF8 | ConvertFrom-Json; if ($$d.installDir) { [Console]::Out.Write($$d.installDir) } elseif ($$d.binaryPath) { [Console]::Out.Write((Split-Path -Parent $$d.binaryPath)) } } catch {}"'
+    Pop $0
+    Pop $1
+    ${If} $0 == "0"
+    ${AndIf} $1 != ""
+      StrCpy ${OUT_VAR} $1
+    ${EndIf}
+  ${EndIf}
+
+  ${If} ${OUT_VAR} == ""
+    ReadRegStr $0 HKCU "${APP_REG_KEY}" "InstallDir"
+    ${If} $0 != ""
+      StrCpy ${OUT_VAR} $0
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro EnsureNotRunningMacro UN_ID
+  nsExec::ExecToStack 'powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "if (Get-Process -Name PhotoViewer -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"'
+  Pop $0
+  Pop $1
+  ${If} $0 == "0"
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 \
+      "PhotoViewer is currently running.$\r$\n$\r$\nDo you want to force-close all running PhotoViewer instances and continue?" \
+      /SD IDYES IDYES kill_proc_${UN_ID}
+      ${Unless} ${Silent}
+        MessageBox MB_OK|MB_ICONINFORMATION "Please close all running instances of PhotoViewer and re-run the setup."
+      ${EndUnless}
+      Quit
+
+    kill_proc_${UN_ID}:
+    nsExec::ExecToStack 'powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "$$procs = @(Get-Process -Name PhotoViewer -ErrorAction SilentlyContinue); foreach ($$p in $$procs) { try { $$p.Kill(); $$p.WaitForExit(5000) | Out-Null } catch {} }; if (Get-Process -Name PhotoViewer -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }"'
+    Pop $0
+    Pop $1
+    ${If} $0 != "0"
+      ${Unless} ${Silent}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Could not close all running instances of PhotoViewer.$\r$\n$\r$\nPlease close all running instances of PhotoViewer manually and re-run the setup."
+      ${EndUnless}
+      Quit
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+Function EnsurePhotoViewerNotRunning
+  !insertmacro EnsureNotRunningMacro inst
+FunctionEnd
+
+Function un.EnsurePhotoViewerNotRunning
+  !insertmacro EnsureNotRunningMacro uninst
+FunctionEnd
+
+Function WriteInstallMetadataJson
+  CreateDirectory "${INSTALL_META_DIR}"
+  System::Call 'Kernel32::SetEnvironmentVariableW(w "PV_META_FILE", w "${INSTALL_META_FILE}")'
+  System::Call 'Kernel32::SetEnvironmentVariableW(w "PV_APP_NAME", w "${APP_NAME}")'
+  System::Call 'Kernel32::SetEnvironmentVariableW(w "PV_VERSION", w "${APP_VERSION}")'
+  System::Call 'Kernel32::SetEnvironmentVariableW(w "PV_INSTDIR", w "$INSTDIR")'
+  System::Call 'Kernel32::SetEnvironmentVariableW(w "PV_ASSOC", w "$RegisterAssociations")'
+  nsExec::ExecToStack 'powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "$$meta = [ordered]@{ appName = $$env:PV_APP_NAME; version = $$env:PV_VERSION; installDir = $$env:PV_INSTDIR; binaryPath = (Join-Path $$env:PV_INSTDIR $\'PhotoViewer.exe$\'); uninstallerPath = (Join-Path $$env:PV_INSTDIR $\'Uninstall.exe$\'); associationsRegistered = ($$env:PV_ASSOC -eq $\'1$\'); updatedAtUtc = ([DateTime]::UtcNow.ToString($\'o$\')) }; $$json = $$meta | ConvertTo-Json -Depth 2; [System.IO.File]::WriteAllText($$env:PV_META_FILE, $$json, [System.Text.UTF8Encoding]::new($$false))"'
+  Pop $0
+  Pop $1
+FunctionEnd
+
 ; ---- Init / options -----------------------------------------------------
 
 Function .onInit
@@ -152,6 +224,22 @@ Function .onInit
   IfErrors no_nodefault 0
     StrCpy $SetDefaultViewer 0
   no_nodefault:
+
+  !insertmacro ResolveExistingInstallDir $PrevInstallDir
+  ${If} $PrevInstallDir == ""
+  ${AndIf} ${FileExists} "$INSTDIR\Uninstall.exe"
+    StrCpy $PrevInstallDir "$INSTDIR"
+  ${EndIf}
+
+  ClearErrors
+  ${GetOptions} $Params "/D=" $OptionValue
+  IfErrors 0 has_custom_dir
+    ${If} $PrevInstallDir != ""
+      StrCpy $INSTDIR $PrevInstallDir
+    ${EndIf}
+  has_custom_dir:
+
+  Call EnsurePhotoViewerNotRunning
 FunctionEnd
 
 Function un.onInit
@@ -159,7 +247,7 @@ Function un.onInit
   ${If} ${RunningX64}
     SetRegView 64
   ${EndIf}
-  ReadRegStr $UninstallPath HKCU "${APP_REG_KEY}" "InstallDir"
+  !insertmacro ResolveExistingInstallDir $UninstallPath
   ${If} $UninstallPath != ""
     StrCpy $INSTDIR $UninstallPath
   ${EndIf}
@@ -245,6 +333,17 @@ Section "Install" SEC_INSTALL
     StrCpy $RegisterAssociations 1
   ${EndIf}
 
+  Call EnsurePhotoViewerNotRunning
+
+  ; Pre-uninstall any existing installation cleanly before laying down the new files.
+  ${If} $PrevInstallDir != ""
+  ${AndIf} ${FileExists} "$PrevInstallDir\Uninstall.exe"
+    DetailPrint "Uninstalling previous PhotoViewer from $PrevInstallDir..."
+    ExecWait '"$PrevInstallDir\Uninstall.exe" /S _?=$PrevInstallDir' $0
+    Delete "$PrevInstallDir\Uninstall.exe"
+    RMDir "$PrevInstallDir"
+  ${EndIf}
+
   SetOutPath "$INSTDIR"
   SetOverwrite on
   File /r "..\publish\*.*"
@@ -272,6 +371,7 @@ Section "Install" SEC_INSTALL
 
   WriteRegStr HKCU "${APP_REG_KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${APP_REG_KEY}" "Version" "${APP_VERSION}"
+  Call WriteInstallMetadataJson
 
   ${If} $RegisterAssociations == 1
     Call RegisterAssociations
@@ -314,6 +414,7 @@ Section "Uninstall" SEC_UNINSTALL
   silent_refuse:
     Abort
   safe_delete:
+  Call un.EnsurePhotoViewerNotRunning
 
   Delete "$SMPROGRAMS\PhotoViewer\PhotoViewer.lnk"
   Delete "$SMPROGRAMS\PhotoViewer\Uninstall.lnk"
@@ -328,6 +429,8 @@ Section "Uninstall" SEC_UNINSTALL
   DeleteRegKey HKCU "${APP_PATHS_KEY}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${APP_REG_KEY}"
+  Delete "${INSTALL_META_FILE}"
+  RMDir "${INSTALL_META_DIR}"
 
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x0000, p 0, p 0)'
   RMDir /r "$INSTDIR"
